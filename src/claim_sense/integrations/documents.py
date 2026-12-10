@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 from hashlib import sha256
+import os
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -19,7 +20,10 @@ REQUIRED_FIELDS = ("claim_form", "survey_report")
 
 @lru_cache
 def s3_client():
-    return boto3.session.Session().client("s3", config=Config(signature_version="s3v4"))
+    # Sign against the regional host on AWS. Emulators supply their own endpoint.
+    custom_endpoint = os.getenv("AWS_ENDPOINT_URL_S3") or os.getenv("AWS_ENDPOINT_URL")
+    client_config = Config(signature_version="s3v4", s3={"addressing_style": "auto" if custom_endpoint else "virtual"})
+    return boto3.session.Session().client("s3", config=client_config)
 
 
 def upload_prefix(claim_id: str) -> str:
