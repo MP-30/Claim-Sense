@@ -153,4 +153,12 @@ Destinations below are inside `src/claim_sense/`.
 
 Use `claim_sense.*` imports when moving the remaining course code.
 
-The local workflow and evaluation are complete. The AWS deployment and teardown demonstration is planned in the companion [ClaimSense Terraform repository](https://github.com/MP-30/Claim-Sense-Terraform).
+## Build and publish the AWS images
+
+Pull requests and pushes to `main` run the application tests and build the `app` and `worker` Dockerfile targets for `linux/amd64`. Both targets include the fictional policy wording. [Application tests](.github/workflows/ci.yml) · [Image workflow](.github/workflows/build.yml)
+
+1. Set the backend repository variable `AWS_ECR_PUSH_ROLE_ARN` to the ARN of the ECR publishing role. Its GitHub OIDC trust is scoped to this repository’s `main` branch. The role needs ECR push and manifest-read permissions for the `claimsense` repository, plus the ECR login permission.
+2. In GitHub, open **Actions → Build release images → Run workflow**. Select `main` and check **Push both images to Claim-Sense ECR**. The workflow builds and publishes each missing image once with `docker/build-push-action`. A retry skips immutable tags already present.
+3. Copy the published `app-<commit-sha>` and `worker-<commit-sha>` tags from the run summaries into `image_tag` and `worker_image_tag` in the Terraform repository’s `CLAIMSENSE_TFVARS_JSON`. Each summary also shows the ECR digest.
+
+Both images have been published to the `claimsense` registry in Mumbai (`ap-south-1`). The AWS staging deployment is pending. The Terraform plan still needs private subnets with outbound access, an approved portal CIDR, a hostname, a public hosted zone, and an issued ACM certificate. AWS runtime also needs the OpenAI key in SSM. [Infrastructure overview](infra.md#3-aws-deployment) · [Terraform deployment guide](https://github.com/MP-30/Claim-Sense-Terraform#aws-deployment)
