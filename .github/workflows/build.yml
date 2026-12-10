@@ -15,51 +15,74 @@ permissions:
 
 jobs:
   build:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish) }}
     runs-on: ubuntu-latest
     strategy:
       matrix:
         target: [app, worker]
     steps:
       - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v4
       - name: Build image
-        env:
-          TARGET: ${{ matrix.target }}
-        run: docker build --platform linux/amd64 --provenance=false --sbom=false --target "$TARGET" --tag "claimsense-$TARGET:$GITHUB_SHA" .
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: ${{ matrix.target }}
+          platforms: linux/amd64
+          provenance: false
+          sbom: false
 
   publish:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish
-    needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [app, worker]
     concurrency:
-      group: claimsense-ecr-${{ github.sha }}
+      group: claimsense-ecr-${{ github.sha }}-${{ matrix.target }}
       cancel-in-progress: false
+    env:
+      REGISTRY: 405101250590.dkr.ecr.ap-south-1.amazonaws.com
+      TAG: ${{ matrix.target }}-${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_ECR_PUSH_ROLE_ARN }}
           aws-region: ap-south-1
-      - name: Publish app and worker
+      - name: Verify account and check ECR tag
+        id: ecr
         run: |
-          registry=405101250590.dkr.ecr.ap-south-1.amazonaws.com
           test "$(aws sts get-caller-identity --query Account --output text)" = 405101250590
-          aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
-          for target in app worker; do
-            tag="$target-$GITHUB_SHA"
-            image="$registry/claimsense:$tag"
-            if aws ecr describe-images --repository-name claimsense --image-ids "imageTag=$tag" > /dev/null 2> "$RUNNER_TEMP/ecr-error"; then
-              echo "Already published $image"
-            else
-              if ! grep -q 'ImageNotFoundException' "$RUNNER_TEMP/ecr-error"; then
-                cat "$RUNNER_TEMP/ecr-error" >&2
-                exit 1
-              fi
-              docker build --platform linux/amd64 --provenance=false --sbom=false --target "$target" --tag "$image" .
-              docker push "$image"
-            fi
-            digest=$(aws ecr describe-images --repository-name claimsense --image-ids "imageTag=$tag" --query 'imageDetails[0].imageDigest' --output text)
-            printf -- '- `%s` (`%s`)\n' "$image" "$digest" >> "$GITHUB_STEP_SUMMARY"
-          done
+          if aws ecr describe-images --repository-name claimsense --image-ids "imageTag=$TAG" > /dev/null 2> "$RUNNER_TEMP/ecr-error"; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          elif grep -q 'ImageNotFoundException' "$RUNNER_TEMP/ecr-error"; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          else
+            cat "$RUNNER_TEMP/ecr-error" >&2
+            exit 1
+          fi
+      - name: Sign in to ECR
+        if: steps.ecr.outputs.exists == 'false'
+        run: aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
+      - uses: docker/setup-buildx-action@v4
+        if: steps.ecr.outputs.exists == 'false'
+      - name: Build and push image
+        if: steps.ecr.outputs.exists == 'false'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: ${{ matrix.target }}
+          platforms: linux/amd64
+          provenance: false
+          sbom: false
+          push: true
+          tags: ${{ env.REGISTRY }}/claimsense:${{ env.TAG }}
+      - name: Record published digest
+        run: |
+          digest=$(aws ecr describe-images --repository-name claimsense --image-ids "imageTag=$TAG" --query 'imageDetails[0].imageDigest' --output text)
+          printf -- '- `%s` (`%s`)\n' "$REGISTRY/claimsense:$TAG" "$digest" >> "$GITHUB_STEP_SUMMARY"
