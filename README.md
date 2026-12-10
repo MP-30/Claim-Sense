@@ -57,7 +57,7 @@ uv run --locked python -m scripts.generate_data
 
 The generator seeds 25 policies, 13 garages and five prior claims. It writes the PDFs for 20 scenarios under `data/sample_claims/` and their expected outcomes to `data/eval_labels.csv`. Reruns refresh the supplied fixtures and preserve submitted claims, reviews, uploads and audit history. Data setup works without an OpenAI key.
 
-For model-backed processing, also copy `claimsense/data/policy_wording.md` from Shivank Agrawal’s course package into the project’s `data/` directory and set `OPENAI_API_KEY` for the API.
+For model-backed processing, the images include Shivank Agrawal’s fictional policy wording from `data/policy_wording.md`. Set `OPENAI_API_KEY` for the API.
 
 ## Submit and review a claim
 

@@ -12,6 +12,7 @@ data/eval_labels.csv
 evals/results_*.csv
 
 roadmap.md
-data/
+data/*
+!data/policy_wording.md
 refinement.md
 interview.html

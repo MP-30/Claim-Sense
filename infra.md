@@ -81,36 +81,8 @@ Store the OpenAI key in LocalStack Parameter Store as a `SecureString`. The loca
 
 The portal and API health endpoint can respond before OpenAI credentials are configured. If a submission records `OpenAIError: Missing credentials`, check the parameter, apply the ECS configuration so the replacement task receives the key, and resubmit the claim. On 24 November 2026, rerunning synthetic claim `CLM-1007` through the portal's API endpoint changed its status from `FAILED` to `APPROVED` with a payout of ₹12,100.
 
-## 3. How the AWS demo is designed to run
+## 3. AWS deployment
 
-Solid arrows show runtime connections described by the root Terraform configuration or backend code. Dashed arrows show work still needed for deployment. This is the target topology for M6.
+The companion Terraform root provisions a CIDR-restricted HTTPS load balancer for the Streamlit portal, authenticated access with Cognito, a private Fargate task, private RDS PostgreSQL, S3 claim storage, SQS processing and dead-letter queues, and a VPC-connected Lambda worker. Both images include the fictional policy wording. Uploads use S3 and claim state persists in RDS across task replacements.
 
-```mermaid
-flowchart TB
-    Build["Build the backend Dockerfile"] -.->|"Publish a tagged image"| ECR["ECR repository"]
-    Param["SSM Parameter Store<br/>OpenAI key supplied before launch"] -->|"Inject key into API at startup"| API
-    ECR -->|"ECS pulls one image for both containers"| Task
-    User["Adjuster browser"] -->|"Public task IP, port 8501"| UI
-    subgraph VPC["Default VPC"]
-        subgraph Task["ECS Fargate task · public subnet"]
-            UI["Streamlit"]
-            API["FastAPI and LangGraph"]
-            UI -->|"HTTP to localhost:8000"| API
-        end
-        DB[("Planned private Amazon RDS for PostgreSQL 18<br/>Claims, audit log and checkpoints")]
-        API -.->|"Connect using a database secret"| DB
-    end
-    API -.->|"Presign uploads and read PDFs with an ECS task role"| S3[("Private, versioned S3 bucket")]
-    UI -.->|"PUT PDFs using presigned URLs"| S3
-    API -->|"Model calls over HTTPS"| Model["OpenAI API"]
-    UI -->|"Container logs"| Logs["CloudWatch Logs"]
-    API -->|"Container logs"| Logs
-```
-
-The root Terraform configuration defines one Fargate task with two containers sharing a network interface. Its security group allows ports 8501 and 8000 from `allowed_cidr`. ECS uses the **execution role** to pull the image, deliver logs and read the OpenAI key from `/claimsense/openai_api_key`. The proposed **task role** gives the running API access to claim objects in S3.
-
-**Remaining work for the demo**
-
-1. Provision a private Amazon RDS for PostgreSQL 18 instance. Allow database traffic from the ECS security group and supply the API’s database credentials through Secrets Manager.
-2. Configure the AWS ECS task role and set `CLAIMS_DOCUMENTS_BUCKET` for the API and portal. Deploy SQS and Lambda with private RDS connectivity and outbound access to OpenAI. Provision the synthetic demo inputs separately. [Docker build exclusions](.dockerignore)
-3. Publish the tagged image, supply the OpenAI parameter, then start the service. Submit a synthetic claim that needs review, replace the task, and approve the same claim. Verify its decision, audit history and PDFs survive replacement before demonstrating teardown. [M6 acceptance criteria](roadmap.md#m6--demonstrate-deployment-and-teardown)
+Account inputs, the registry bootstrap, reference data setup and the staging acceptance check are documented in the [Terraform deployment instructions](https://github.com/MP-30/Claim-Sense-Terraform#aws-deployment).

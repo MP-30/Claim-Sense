@@ -9,9 +9,9 @@ ENV UV_PROJECT_ENVIRONMENT=/opt/claimsense \
     CLAIMS_DATA_DIR=/var/task/data \
     CLAIMS_POLICY_INDEX_PATH=/tmp/claimsense-policy-index.json
 COPY pyproject.toml uv.lock README.md ./
-RUN uv sync --locked --no-dev --no-install-project
+RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked UV_HTTP_TIMEOUT=180 UV_LINK_MODE=copy uv sync --locked --no-dev --no-install-project
 COPY src ./src
-RUN uv sync --locked --no-dev --no-editable
+RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked UV_HTTP_TIMEOUT=180 UV_LINK_MODE=copy uv sync --locked --no-dev --no-editable
 COPY data/policy_wording.md ./data/
 CMD ["claim_sense.lambda_worker.handler"]
 
@@ -23,11 +23,11 @@ COPY --from=uv /uv /usr/local/bin/uv
 ENV PATH="/app/.venv/bin:${PATH}"
 
 COPY pyproject.toml uv.lock README.md ./
-RUN uv sync --locked --no-dev --no-install-project
+RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked UV_HTTP_TIMEOUT=180 UV_LINK_MODE=copy uv sync --locked --no-dev --no-install-project
 
 COPY src ./src
-RUN uv sync --locked --no-dev
-COPY data ./data
+RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked UV_HTTP_TIMEOUT=180 UV_LINK_MODE=copy uv sync --locked --no-dev
+COPY data/policy_wording.md ./data/
 COPY ui ./ui
 
 EXPOSE 8000 8501
