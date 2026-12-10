@@ -1,0 +1,22 @@
+name: Build release images
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target: [app, worker]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        env:
+          TARGET: ${{ matrix.target }}
+        run: docker build --platform linux/amd64 --provenance=false --sbom=false --target "$TARGET" --tag "claimsense-$TARGET:$GITHUB_SHA" .
