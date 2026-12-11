@@ -38,51 +38,94 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [app, worker]
     concurrency:
-      group: claimsense-ecr-${{ github.sha }}-${{ matrix.target }}
+      group: claimsense-ecr-${{ github.sha }}
       cancel-in-progress: false
     env:
       REGISTRY: 405101250590.dkr.ecr.ap-south-1.amazonaws.com
-      TAG: ${{ matrix.target }}-${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_ECR_PUSH_ROLE_ARN }}
           aws-region: ap-south-1
-      - name: Verify account and check ECR tag
+      - name: Verify account and check ECR tags
         id: ecr
         run: |
           test "$(aws sts get-caller-identity --query Account --output text)" = 405101250590
-          if aws ecr describe-images --repository-name claimsense --image-ids "imageTag=$TAG" > /dev/null 2> "$RUNNER_TEMP/ecr-error"; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          elif grep -q 'ImageNotFoundException' "$RUNNER_TEMP/ecr-error"; then
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-          else
-            cat "$RUNNER_TEMP/ecr-error" >&2
-            exit 1
-          fi
-      - name: Sign in to ECR
-        if: steps.ecr.outputs.exists == 'false'
-        run: aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
+          for target in app worker; do
+            tag="$target-$GITHUB_SHA"
+            image="$REGISTRY/claimsense:$tag"
+            if aws ecr describe-images --repository-name claimsense --image-ids "imageTag=$tag" > /dev/null 2> "$RUNNER_TEMP/ecr-error"; then
+              echo "Already published $image"
+            elif grep -q 'ImageNotFoundException' "$RUNNER_TEMP/ecr-error"; then
+              echo "$target=$image" >> "$GITHUB_OUTPUT"
+            else
+              cat "$RUNNER_TEMP/ecr-error" >&2
+              exit 1
+            fi
+          done
       - uses: docker/setup-buildx-action@v4
-        if: steps.ecr.outputs.exists == 'false'
-      - name: Build and push image
-        if: steps.ecr.outputs.exists == 'false'
+        if: steps.ecr.outputs.app != '' || steps.ecr.outputs.worker != ''
+      - name: Build app image
+        if: steps.ecr.outputs.app != ''
         uses: docker/build-push-action@v7
         with:
           context: .
-          target: ${{ matrix.target }}
+          target: app
           platforms: linux/amd64
           provenance: false
           sbom: false
-          push: true
-          tags: ${{ env.REGISTRY }}/claimsense:${{ env.TAG }}
-      - name: Record published digest
+          load: true
+          tags: ${{ steps.ecr.outputs.app }}
+      - name: Build worker image
+        if: steps.ecr.outputs.worker != ''
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: worker
+          platforms: linux/amd64
+          provenance: false
+          sbom: false
+          load: true
+          tags: ${{ steps.ecr.outputs.worker }}
+      - name: Set up Trivy
+        if: steps.ecr.outputs.app != '' || steps.ecr.outputs.worker != ''
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0
+      - name: Scan release images
+        if: steps.ecr.outputs.app != '' || steps.ecr.outputs.worker != ''
+        env:
+          APP_IMAGE: ${{ steps.ecr.outputs.app }}
+          WORKER_IMAGE: ${{ steps.ecr.outputs.worker }}
         run: |
-          digest=$(aws ecr describe-images --repository-name claimsense --image-ids "imageTag=$TAG" --query 'imageDetails[0].imageDigest' --output text)
-          printf -- '- `%s` (`%s`)\n' "$REGISTRY/claimsense:$TAG" "$digest" >> "$GITHUB_STEP_SUMMARY"
+          scan_failed=0
+          for image in "$APP_IMAGE" "$WORKER_IMAGE"; do
+            if [[ -z "$image" ]]; then
+              continue
+            fi
+            trivy image --image-src docker --no-progress --scanners vuln --pkg-types os,library \
+              --severity HIGH,CRITICAL --exit-code 1 "$image" || scan_failed=1
+          done
+          exit "$scan_failed"
+      - name: Push scanned images to ECR
+        if: steps.ecr.outputs.app != '' || steps.ecr.outputs.worker != ''
+        shell: bash
+        env:
+          APP_IMAGE: ${{ steps.ecr.outputs.app }}
+          WORKER_IMAGE: ${{ steps.ecr.outputs.worker }}
+        run: |
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
+          for image in "$APP_IMAGE" "$WORKER_IMAGE"; do
+            if [[ -n "$image" ]]; then
+              docker push "$image"
+            fi
+          done
+      - name: Record published digests
+        run: |
+          for target in app worker; do
+            tag="$target-$GITHUB_SHA"
+            digest=$(aws ecr describe-images --repository-name claimsense --image-ids "imageTag=$tag" --query 'imageDetails[0].imageDigest' --output text)
+            printf -- '- `%s` (`%s`)\n' "$REGISTRY/claimsense:$tag" "$digest" >> "$GITHUB_STEP_SUMMARY"
+          done
