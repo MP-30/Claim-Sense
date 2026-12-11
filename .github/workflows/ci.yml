@@ -5,18 +5,28 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Cancel superseded runs — saves CI minutes
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
+
+env:
+  PYTHON_VERSION: '3.14'
+  IMAGE_NAME: ${{vars.DOCKER_HUB_USERAME}}/my-claim-project
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    name: executing-various-ci-tests
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: astral-sh/setup-uv@v6
         with:
           version: "0.13.5"
-      - run: uv python install 3.14
+      - run: uv python install ${{env.PYTHON_VERSION}}
       - run: uv sync --locked
       - run: uv run --locked python -m unittest discover -s tests -v
 
