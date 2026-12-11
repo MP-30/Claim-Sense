@@ -1,4 +1,4 @@
-FROM ghcr.io/astral-sh/uv:0.7.22 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.5 AS uv
 
 FROM public.ecr.aws/lambda/python:3.14 AS worker
 WORKDIR /var/task
@@ -12,6 +12,9 @@ COPY pyproject.toml uv.lock README.md ./
 RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked UV_HTTP_TIMEOUT=180 UV_LINK_MODE=copy uv sync --locked --no-dev --no-install-project
 COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked UV_HTTP_TIMEOUT=180 UV_LINK_MODE=copy uv sync --locked --no-dev --no-editable
+# Process dependency .pth files when Lambda runs the base image interpreter.
+RUN printf '%s\n' 'import site; site.addsitedir("/opt/claimsense/lib/python3.14/site-packages")' \
+    > /var/lang/lib/python3.14/site-packages/claimsense-dependencies.pth
 COPY data/policy_wording.md ./data/
 CMD ["claim_sense.lambda_worker.handler"]
 

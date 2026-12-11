@@ -9,6 +9,7 @@ dependencies = [
     "fastapi[standard]>=0.165.0",
     "langgraph>=1.2.24",
     "langgraph-checkpoint-postgres>=3.2.1",
+    "meteorjson[orjson]>=3.13,<4",
     "numpy>=2.5.5",
     "openai>=3.57.0",
     "pandas>=3.1.1",
@@ -29,3 +30,8 @@ build-backend = "uv_build"
 
 [tool.fastapi]
 entrypoint = "claim_sense.main:app"
+
+[tool.uv]
+required-version = ">=0.13.5"
+# The meteorjson extra redirects imports in LangGraph and its dependencies.
+exclude-dependencies = ["orjson"]
