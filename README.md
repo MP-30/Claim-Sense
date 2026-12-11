@@ -2,7 +2,7 @@
 
 ClaimSense reviews synthetic motor insurance claims. A model reads the claim form, surveyor’s report and optional police report, then checks the loss against retrieved policy clauses. Python calculates the payout and routes the claim to automatic approval, an adjuster or the Special Investigation Unit (SIU). Every recommended rejection requires a human decision.
 
-The Streamlit portal shows reviewers the survey line items, deductions, policy clauses and fraud signals behind each recommendation. FastAPI runs the LangGraph workflow, and PostgreSQL 18 stores claim records, audit events and checkpoints. In the restart test, an adjuster resumed the same claim after the API process was replaced and approved ₹90,000 with one finalization event. [System design](Design.md)
+The Streamlit portal shows reviewers the survey line items, deductions, policy clauses and fraud signals behind each recommendation. FastAPI runs samples and resumes human reviews. With queued uploads enabled, Lambda runs the initial LangGraph workflow, and PostgreSQL 18 stores claim records, audit events and checkpoints. In the restart test, an adjuster resumed the same claim after the API process was replaced and approved ₹90,000 with one finalization event. [System design](Design.md)
 
 ## Evaluation results
 
@@ -63,7 +63,7 @@ For model-backed processing, the images include Shivank Agrawal’s fictional po
 
 1. Open **Submit claim**. Upload the claim form, surveyor report, and optional police FIR as PDFs, or choose **Run a sample**. A new upload on LocalStack with the worker deployed opens its claim record and refreshes while the status is **Queued** or **Processing**. Sample runs and uploads in the default Docker Compose setup run during the API request.
 2. Open **Claims** and choose **Adjuster review** or **SIU investigation**. Each claim shows the coverage decision, retrieved policy clauses, survey line items and their depreciation rules, deductible, fraud signals and audit trail.
-3. Open a pending claim, enter the reviewer name, and submit an approval or rejection. Add notes when overriding the AI recommendation. The portal displays the final payout and decision letter after the API saves the decision.
+3. Open a pending claim. Cognito supplies the reviewer name when signed in. In local unauthenticated mode, enter your name. Submit an approval or rejection. Add notes when overriding the AI recommendation. The portal displays the final payout and decision letter after the API saves the decision.
 4. Open **Manager dashboard** for both queue sizes and the share of all claims approved automatically. Select a claim to inspect its decision and audit history.
 
 ## Verify document extraction (M2)
@@ -102,11 +102,12 @@ Omit `--resume` to stop at the first pause or automatic settlement. Use `--outpu
 Claim-Sense/
 ├── src/claim_sense/
 │   ├── main.py             FastAPI app and router registration
+│   ├── lambda_worker.py    SQS and dead-letter queue handler
 │   ├── api/                HTTP endpoints
 │   ├── core/               Configuration
 │   ├── db/                 Persistence
 │   ├── domain/             Payout and routing rules
-│   ├── integrations/       Model client
+│   ├── integrations/       Model client and S3 document access
 │   ├── models/             SQLAlchemy table mappings
 │   ├── schemas/            Pydantic models
 │   ├── services/           Claim intake, coverage, and review
@@ -161,4 +162,4 @@ Pull requests and pushes to `main` run the application tests and build the `app`
 2. In GitHub, open **Actions → Build release images → Run workflow**. Select `main` and check **Push both images to Claim-Sense ECR**. The workflow builds and publishes each missing image once with `docker/build-push-action`. A retry skips immutable tags already present.
 3. Copy the published `app-<commit-sha>` and `worker-<commit-sha>` tags from the run summaries into `image_tag` and `worker_image_tag` in the Terraform repository’s `CLAIMSENSE_TFVARS_JSON`. Each summary also shows the ECR digest.
 
-Both images have been published to the `claimsense` registry in Mumbai (`ap-south-1`). The AWS staging deployment is pending. The Terraform plan still needs private subnets with outbound access, an approved portal CIDR, a hostname, a public hosted zone, and an issued ACM certificate. AWS runtime also needs the OpenAI key in SSM. [Infrastructure overview](infra.md#3-aws-deployment) · [Terraform deployment guide](https://github.com/MP-30/Claim-Sense-Terraform#aws-deployment)
+Both images have been published to the `claimsense` ECR repository in Mumbai (`ap-south-1`). The AWS staging deployment is pending. The Terraform plan still needs private subnets with outbound access, an approved portal CIDR, a hostname, a public hosted zone, and an issued ACM certificate. AWS runtime also needs the OpenAI key in SSM. [Infrastructure overview](infra.md#3-aws-deployment) · [Terraform deployment guide](https://github.com/MP-30/Claim-Sense-Terraform#aws-deployment)
