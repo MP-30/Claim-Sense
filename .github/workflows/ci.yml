@@ -15,7 +15,6 @@ permissions:
 
 env:
   PYTHON_VERSION: '3.14'
-  IMAGE_NAME: ${{vars.DOCKER_HUB_USERAME}}/my-claim-project
 
 jobs:
   test:
