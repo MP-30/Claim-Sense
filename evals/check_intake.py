@@ -2,7 +2,7 @@
 
 import argparse
 import re
-import subprocess
+import subprocess  # nosec B404
 from collections import Counter
 from decimal import Decimal
 from pathlib import Path
@@ -15,7 +15,8 @@ from scripts.generate_data import SCENARIOS
 
 
 def printed_total(survey_pdf: Path) -> Decimal:
-    result = subprocess.run(
+    # This local evaluation uses pdftotext from PATH on generated fixture PDFs without a shell.
+    result = subprocess.run(  # nosec B603 B607
         ["pdftotext", "-layout", str(survey_pdf), "-"], check=True, capture_output=True, text=True,
     )
     totals = re.findall(

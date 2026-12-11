@@ -33,3 +33,14 @@ jobs:
           requirements="$RUNNER_TEMP/claimsense-requirements.txt"
           uv export --locked --no-emit-project --no-hashes --output-file "$requirements"
           uvx --python 3.14 pip-audit@2.10.0 --disable-pip --no-deps --requirement "$requirements"
+
+  static-security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.5"
+      - run: uv python install 3.14
+      - name: Scan Python source with Bandit
+        run: uvx --python 3.14 bandit@1.9.4 -r src ui scripts evals main.py
