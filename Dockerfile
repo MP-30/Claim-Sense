@@ -3,6 +3,9 @@ FROM ghcr.io/astral-sh/uv:0.13.5 AS uv
 FROM public.ecr.aws/lambda/python:3.14 AS worker
 WORKDIR /var/task
 COPY --from=uv /uv /usr/local/bin/uv
+# uv handles installation. Remove pip and its bundled copy of vulnerable setuptools.
+RUN uv pip uninstall --system --python /var/lang/bin/python3.14 pip \
+    && rm -rf /var/lang/lib/python3.14/ensurepip/_bundled
 ENV UV_PROJECT_ENVIRONMENT=/opt/claimsense \
     PATH="/opt/claimsense/bin:${PATH}" \
     PYTHONPATH="/opt/claimsense/lib/python3.14/site-packages" \
@@ -23,6 +26,9 @@ FROM python:3.14-slim AS app
 WORKDIR /app
 
 COPY --from=uv /uv /usr/local/bin/uv
+# uv handles installation. Remove pip and its bundled copy of vulnerable setuptools.
+RUN uv pip uninstall --system --python /usr/local/bin/python3.14 pip \
+    && rm -rf /usr/local/lib/python3.14/ensurepip/_bundled
 ENV PATH="/app/.venv/bin:${PATH}"
 
 COPY pyproject.toml uv.lock README.md ./
