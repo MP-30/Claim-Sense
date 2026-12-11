@@ -15,8 +15,9 @@ flowchart LR
     Queue -->|Invoke for each queued claim| Worker["Lambda"]
     Worker -->|Start or recover an upload| Graph["LangGraph"]
     API -->|Process a synchronous upload, run a sample or resume a review| Graph
-    S3 -->|New claim PDFs| Graph
-    Files -->|Samples, local uploads and policy wording| Graph
+    S3 -->|Claim PDFs for queued processing| Worker
+    Files -->|Samples and local uploads| Graph
+    Wording["Bundled fictional policy wording"] -->|Policy clauses for retrieval| Graph
     Graph -->|Extract facts, embed clauses, judge coverage and consistency, draft letter| Model["OpenAI"]
     DB[("PostgreSQL 18")] -->|Policy, garage and prior claims| Graph
     Graph -->|Save claim, audit events and thread checkpoints| DB
@@ -124,3 +125,29 @@ The AWS Terraform root defines a CIDR-restricted HTTPS load balancer in public s
 GitHub Actions builds the ECS and Lambda targets for `linux/amd64`. A manual release run on `main` assumes a dedicated ECR publishing role through OIDC and publishes one image per target with a commit-specific tag. The build-only job is skipped for that run. The publish job checks for each existing tag before building, so a retry can complete a partial release without rewriting an immutable tag. Terraform resolves the two tags to image digests. Its AWS plan uses a separate read-only role in the infrastructure repository. [Image workflow](.github/workflows/build.yml) · [Terraform plan workflow](https://github.com/MP-30/Claim-Sense-Terraform/blob/main/.github/workflows/plan.yml)
 
 The integrated claim flow was exercised in LocalStack, and both images were published to AWS ECR. The AWS end-to-end staging check remains pending. Submit a synthetic claim, wait for adjuster review, replace the ECS task, and verify the approval uses the original thread and retains its S3 documents and audit history.
+
+## Security checks and release flow
+
+```mermaid
+flowchart LR
+    Dependabot["Dependabot daily uv checks"] -->|Dependency update| PR["Pull request"]
+    PR --> Checks["PR or push to main"]
+    Checks --> Tests["Application tests"]
+    Checks --> Audit["pip-audit<br/>Locked Python dependencies"]
+    Checks --> SAST["CodeQL<br/>Python source"]
+    Checks --> Build["Build app and worker images"]
+    SAST --> Findings["GitHub code scanning alerts"]
+    Manual["Manual publish on main"] -->|GitHub OIDC publisher role| Publish["Build and push each missing tag"]
+    Publish --> ECR[("Amazon ECR")]
+    ECR -->|Resolve commit tags to digests| Plan["Terraform plan"]
+```
+
+The dependency audit exports pinned versions from `uv.lock`. CodeQL analyzes Python source without a build step and uploads findings to GitHub. Dependabot version checks read the root `uv` project and propose updates to the lockfile. Dependabot alerts and security update PRs depend on separate repository settings. [Dependency audit](.github/workflows/ci.yml) · [CodeQL workflow](.github/workflows/codeql.yml) · [Dependabot configuration](.github/dependabot.yml)
+
+Manual ECR publishing is separate from CI and CodeQL. The publish job checks for immutable release tags and records their digests. It does not wait for security checks on the same commit.
+
+### orjson dependency incident
+
+On 11 December 2026, the dependency audit failed on four advisories in `orjson` 3.13.0 (`PYSEC-2026-4403` through `PYSEC-2026-4406`). The package entered the lockfile through `langgraph-checkpoint-postgres`, `langgraph-sdk`, and `langsmith`. The researchers reported no patched upstream release at the time, so the project adopted their temporary `meteorjson` fork. Its published maintenance window ends on 31 May 2027. [Upstream disclosure and migration guidance](https://blog.trailofbits.com/2026/12/10/unpatched-critical-vulnerabilities-in-orjson/)
+
+The `uv` configuration excludes the upstream distribution. The compatibility shim lets dependencies keep importing `orjson`. The Lambda Dockerfile registers the virtual environment as a site directory so the base image's Python interpreter loads the shim at startup. The follow-up audit found no known vulnerabilities. All 10 tests passed, including the integration tests against disposable PostgreSQL 18. Both rebuilt images loaded the shim with the upstream distribution absent. [uv configuration](pyproject.toml) · [Dockerfile](Dockerfile)

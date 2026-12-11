@@ -163,3 +163,15 @@ Pull requests and pushes to `main` run the application tests and build the `app`
 3. Copy the published `app-<commit-sha>` and `worker-<commit-sha>` tags from the run summaries into `image_tag` and `worker_image_tag` in the Terraform repository’s `CLAIMSENSE_TFVARS_JSON`. Each summary also shows the ECR digest.
 
 Both images have been published to the `claimsense` ECR repository in Mumbai (`ap-south-1`). The AWS staging deployment is pending. The Terraform plan still needs private subnets with outbound access, an approved portal CIDR, a hostname, a public hosted zone, and an issued ACM certificate. AWS runtime also needs the OpenAI key in SSM. [Infrastructure overview](infra.md#3-aws-deployment) · [Terraform deployment guide](https://github.com/MP-30/Claim-Sense-Terraform#aws-deployment)
+
+## Dependency and code security
+
+| Check | What it does |
+| --- | --- |
+| [Dependency audit](.github/workflows/ci.yml) | Runs `pip-audit` against the pinned Python dependencies exported from `uv.lock`. Known vulnerabilities fail the CI job. |
+| [CodeQL](.github/workflows/codeql.yml) | Scans Python source on pull requests, pushes to `main`, and manual runs. GitHub shows the findings under **Security and quality → Code scanning**. |
+| [Dependabot](.github/dependabot.yml) | Checks the root `uv` project daily and opens dependency update PRs. Enable alerts and security update PRs separately in **Settings → Advanced Security**. |
+
+The first dependency audit failed on four advisories in transitive `orjson` 3.13.0. The lockfile now uses `meteorjson` and its LangGraph compatibility shim. Use `uv` 0.13.5 or later locally. CI and both Docker builds use 0.13.5. [Incident and verification notes](Design.md#orjson-dependency-incident)
+
+The manual ECR publish workflow runs separately from the security checks. Confirm CI and CodeQL passed for the commit you intend to publish. [Security and release flow](Design.md#security-checks-and-release-flow)
