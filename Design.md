@@ -14,7 +14,7 @@ flowchart LR
     API -->|Send claim ID and return HTTP 202| Queue["SQS"]
     Queue -->|Invoke for each queued claim| Worker["Lambda"]
     Worker -->|Start or recover an upload| Graph["LangGraph"]
-    API -->|Run a sample or resume a review| Graph
+    API -->|Process a synchronous upload, run a sample or resume a review| Graph
     S3 -->|New claim PDFs| Graph
     Files -->|Samples, local uploads and policy wording| Graph
     Graph -->|Extract facts, embed clauses, judge coverage and consistency, draft letter| Model["OpenAI"]
@@ -76,7 +76,7 @@ For example, uploading the PDFs from `CLM-1014` creates a new `CLM-U…` ID. The
 
 **Coverage.** The retriever splits the policy wording on clause headings, embeds the clauses, and ranks them by cosine similarity to the claim facts. Up to six clauses go to the model. The service removes any cited exclusion ID outside that set and lowers confidence on unsupported citations or an exclusion with no valid citation. This checks clause membership. A reviewer still needs to judge whether the facts support the exclusion. [Retrieval](src/claim_sense/services/policy_rag.py) · [Coverage judgment](src/claim_sense/services/judgments.py)
 
-**Payout.** Python starts with the surveyor’s assessed line items. Each line retains the part category, amount, depreciation rate, deduction and net amount. Zero-depreciation cover waives part depreciation. The ordinary payout subtracts depreciation and the compulsory deductible, with a floor of zero and a cap at IDV. Gross repairs above 75% of IDV use the total-loss calculation of IDV less deductible. For the clean fixture `CLM-1001`, ₹20,700 − ₹7,650 − ₹1,000 gives ₹12,050. [Payout rules](src/claim_sense/domain/rules.py) · [Course worked example](../../Documents/scaler_notes/ai-bootcamp/day6/insurance-project3/solution.html)
+**Payout.** Python starts with the surveyor’s assessed line items. Each line retains the part category, amount, depreciation rate, deduction and net amount. Zero-depreciation cover waives part depreciation. The ordinary payout subtracts depreciation and the compulsory deductible, with a floor of zero and a cap at IDV. Gross repairs above 75% of IDV use the total-loss calculation of IDV less deductible. For the clean fixture `CLM-1001`, ₹20,700 − ₹7,650 − ₹1,000 gives ₹12,050. [Payout rules](src/claim_sense/domain/rules.py) · [Reference payout test](tests/test_claim_review.py)
 
 **Routing.** Apply these rows top to bottom. A recommendation describes coverage. A route selects the decision maker, so a claim with an approval recommendation can still require investigation. [Thresholds](src/claim_sense/core/config.py) · [Routing order](src/claim_sense/domain/rules.py)
 
@@ -114,7 +114,7 @@ The worker uses the same graph and PostgreSQL tables as the API. SQS receives a 
 | End processing | Save an automatic decision or save the interrupt before exposing a human review queue status. FastAPI handles the review request and resumes the checkpoint when a person decides. |
 | Deliver repeatedly failing jobs | SQS redrives the message to a dead-letter queue after three unsuccessful deliveries. Its Lambda mapping marks an unfinished claim `FAILED` when the worker can connect to the database. |
 
-A transactional outbox can recover automatically if the API stops after saving the claim but before sending its SQS message. The current flow recovers that window when the client retries confirmation. [Worker handler](src/claim_sense/lambda_worker.py) · [Terraform](../Claim-Sense-Terraform/environments/localstack/worker.tf)
+A transactional outbox can recover automatically if the API stops after saving the claim but before sending its SQS message. The current flow recovers that window when the client retries confirmation. [Worker handler](src/claim_sense/lambda_worker.py) · [Terraform](https://github.com/MP-30/Claim-Sense-Terraform/blob/main/environments/localstack/worker.tf)
 
 
 ## AWS runtime and release boundary
