@@ -1,6 +1,9 @@
 FROM ghcr.io/astral-sh/uv:0.13.5 AS uv
 
 FROM public.ecr.aws/lambda/python:3.14 AS worker
+# Apply the Amazon Linux release containing the worker's base-image security fixes.
+RUN microdnf upgrade -y --releasever=2023.12.20261209 \
+    && microdnf clean all
 WORKDIR /var/task
 COPY --from=uv /uv /usr/local/bin/uv
 # uv handles installation. Remove pip and its bundled copy of vulnerable setuptools.
