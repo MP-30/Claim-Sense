@@ -122,14 +122,14 @@ A transactional outbox can recover automatically if the API stops after saving t
 
 The AWS Terraform root defines a CIDR-restricted HTTPS load balancer in public subnets and one private Fargate task for Streamlit and FastAPI. Streamlit calls FastAPI over localhost. Cognito authenticates claim access. The API verifies uploads in private S3 and submits the claim ID to SQS. A VPC-connected Lambda worker reads the files and shares private RDS PostgreSQL 18 with the API for claim records, audit history and checkpoints. The worker needs outbound HTTPS access to the model service. [Infrastructure overview](infra.md#3-aws-deployment) · [AWS Terraform](https://github.com/MP-30/Claim-Sense-Terraform#aws-deployment)
 
-GitHub Actions builds the ECS and Lambda targets for `linux/amd64`. A manual release run on `main` assumes a dedicated ECR publishing role through OIDC and publishes one image per target with a commit-specific tag. The build-only job is skipped for that run. The publish job checks for each existing tag before building, so a retry can complete a partial release without rewriting an immutable tag. Terraform resolves the two tags to image digests. Its AWS plan uses a separate read-only role in the infrastructure repository. [Image workflow](.github/workflows/build.yml) · [Terraform plan workflow](https://github.com/MP-30/Claim-Sense-Terraform/blob/main/.github/workflows/plan.yml)
+GitHub Actions builds the ECS and Lambda targets for `linux/amd64`. A manual release on `main` skips the build-only job and assumes a dedicated ECR publishing role through OIDC. The publish job builds each missing commit-specific tag once and scans the resulting images before uploading them. A retry can complete a partial release by skipping immutable tags already present. Terraform resolves the two tags to image digests. Its AWS plan uses a separate read-only role in the infrastructure repository. [Image workflow](.github/workflows/build.yml) · [Terraform plan workflow](https://github.com/MP-30/Claim-Sense-Terraform/blob/main/.github/workflows/plan.yml)
 
-The integrated claim flow was exercised in LocalStack, and both images were published to AWS ECR. The AWS end-to-end staging check remains pending. Submit a synthetic claim, wait for adjuster review, replace the ECS task, and verify the approval uses the original thread and retains its S3 documents and audit history.
+The integrated claim flow was exercised in LocalStack, and earlier image releases were published to AWS ECR. The AWS end-to-end staging check remains pending. Submit a synthetic claim, wait for adjuster review, replace the ECS task, and verify the approval uses the original thread and retains its S3 documents and audit history.
 
 ## Security checks and release flow
 
 ```mermaid
-flowchart LR
+flowchart TD
     Dependabot["Dependabot daily uv checks"] -->|Dependency update| PR["Pull request"]
     PR --> Checks["PR or push to main"]
     Checks --> Tests["Application tests"]
@@ -137,14 +137,28 @@ flowchart LR
     Checks --> SAST["CodeQL<br/>Python source"]
     Checks --> Build["Build app and worker images"]
     SAST --> Findings["GitHub code scanning alerts"]
-    Manual["Manual publish on main"] -->|GitHub OIDC publisher role| Publish["Build and push each missing tag"]
-    Publish --> ECR[("Amazon ECR")]
-    ECR -->|Resolve commit tags to digests| Plan["Terraform plan"]
+    Manual["Manual publish on main"] -->|GitHub OIDC publisher role| Tags{"Any ECR tags missing?"}
+    Tags -->|Yes| ReleaseBuild["Build each missing image once<br/>Load it into local Docker"]
+    ReleaseBuild --> Gate{"Trivy scans pass<br/>for every new image?"}
+    Gate -->|No| Blocked["Fail the job before any push"]
+    Gate -->|Yes| Push["Push the scanned images"]
+    Push --> ECR[("Amazon ECR")]
+    ECR --> Digests["Record tags and digests"]
+    Tags -->|No| Digests
+    Digests --> Plan["Terraform plan resolves tags to digests"]
 ```
 
 The dependency audit exports pinned versions from `uv.lock`. CodeQL analyzes Python source without a build step and uploads findings to GitHub. Dependabot version checks read the root `uv` project and propose updates to the lockfile. Dependabot alerts and security update PRs depend on separate repository settings. [Dependency audit](.github/workflows/ci.yml) · [CodeQL workflow](.github/workflows/codeql.yml) · [Dependabot configuration](.github/dependabot.yml)
 
-Manual ECR publishing is separate from CI and CodeQL. The publish job checks for immutable release tags and records their digests. It does not wait for security checks on the same commit.
+The publish job runs Trivy 0.77.0 with the OS and application package scanners. Any HIGH or CRITICAL finding or scanner error blocks every new push in that run. CI and CodeQL remain independent of the manual publish job. [Image workflow](.github/workflows/build.yml)
+
+### Image security fixes
+
+The base images bundled `setuptools` 70.3.0 inside `pip`. The package was outside the application lockfile, so the finding surfaced in the image scan. The Dockerfile removes the unused system `pip` installation and the `ensurepip` bundle, while `uv` still installs the locked dependencies. A rebuild and rescan cleared `CVE-2025-47273` from both images. [setuptools advisory](https://github.com/pypa/setuptools/security/advisories/GHSA-5rjg-fvgr-3xxf)
+
+The worker had 30 HIGH Amazon Linux findings with vendor fixes. The ECS image had 47 HIGH Debian findings without fixed versions listed by Trivy. Both targets now share the Python 3.14 Amazon Linux 2023 stage with OS updates pinned to `2023.12.20261209`. The ECS target clears the inherited Lambda entrypoint so it starts Uvicorn by default and accepts the Streamlit command override. The worker retains its Lambda entrypoint. [Dockerfile](Dockerfile)
+
+On 13 December 2026, both rebuilt images passed the local Trivy release policy with **0 HIGH and 0 CRITICAL** findings. FastAPI passed its health check with disposable PostgreSQL 18, Streamlit passed its health check using the ECS command override, and the Lambda handler and checkpoint driver loaded as a non-root user.
 
 ### orjson dependency incident
 

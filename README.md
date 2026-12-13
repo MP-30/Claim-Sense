@@ -156,22 +156,25 @@ Use `claim_sense.*` imports when moving the remaining course code.
 
 ## Build and publish the AWS images
 
-Pull requests and pushes to `main` run the application tests and build the `app` and `worker` Dockerfile targets for `linux/amd64`. Both targets include the fictional policy wording. [Application tests](.github/workflows/ci.yml) · [Image workflow](.github/workflows/build.yml)
+Pull requests and pushes to `main` run the application tests and build the `app` and `worker` Dockerfile targets for `linux/amd64`. Both targets share a patched Amazon Linux 2023 base and include the fictional policy wording. [Application tests](.github/workflows/ci.yml) · [Dockerfile](Dockerfile) · [Image workflow](.github/workflows/build.yml)
 
 1. Set the backend repository variable `AWS_ECR_PUSH_ROLE_ARN` to the ARN of the ECR publishing role. Its GitHub OIDC trust is scoped to this repository’s `main` branch. The role needs ECR push and manifest-read permissions for the `claimsense` repository, plus the ECR login permission.
-2. In GitHub, open **Actions → Build release images → Run workflow**. Select `main` and check **Push both images to Claim-Sense ECR**. The workflow builds and publishes each missing image once with `docker/build-push-action`. A retry skips immutable tags already present.
+2. In GitHub, open **Actions → Build release images → Run workflow**. Select `main` and check **Push both images to Claim-Sense ECR**. The workflow builds each missing image once and loads it into Docker. Trivy scans the local images for HIGH and CRITICAL vulnerabilities in OS and application packages. Only after every scan passes does the job push those same images to ECR. Retries skip immutable tags already present.
 3. Copy the published `app-<commit-sha>` and `worker-<commit-sha>` tags from the run summaries into `image_tag` and `worker_image_tag` in the Terraform repository’s `CLAIMSENSE_TFVARS_JSON`. Each summary also shows the ECR digest.
 
-Both images have been published to the `claimsense` ECR repository in Mumbai (`ap-south-1`). The AWS staging deployment is pending. The Terraform plan still needs private subnets with outbound access, an approved portal CIDR, a hostname, a public hosted zone, and an issued ACM certificate. AWS runtime also needs the OpenAI key in SSM. [Infrastructure overview](infra.md#3-aws-deployment) · [Terraform deployment guide](https://github.com/MP-30/Claim-Sense-Terraform#aws-deployment)
+Earlier releases of both images were published to the `claimsense` ECR repository in Mumbai (`ap-south-1`). The AWS staging deployment is pending. The Terraform plan still needs private subnets with outbound access, an approved portal CIDR, a hostname, a public hosted zone, and an issued ACM certificate. AWS runtime also needs the OpenAI key in SSM. [Infrastructure overview](infra.md#3-aws-deployment) · [Terraform deployment guide](https://github.com/MP-30/Claim-Sense-Terraform#aws-deployment)
 
-## Dependency and code security
+## Dependency, code, and image security
 
 | Check | What it does |
 | --- | --- |
 | [Dependency audit](.github/workflows/ci.yml) | Runs `pip-audit` against the pinned Python dependencies exported from `uv.lock`. Known vulnerabilities fail the CI job. |
 | [CodeQL](.github/workflows/codeql.yml) | Scans Python source on pull requests, pushes to `main`, and manual runs. GitHub shows the findings under **Security and quality → Code scanning**. |
 | [Dependabot](.github/dependabot.yml) | Checks the root `uv` project daily and opens dependency update PRs. Enable alerts and security update PRs separately in **Settings → Advanced Security**. |
+| [Trivy](.github/workflows/build.yml) | Scans each newly built release image. A scan failure blocks all new pushes for that run. |
 
 The first dependency audit failed on four advisories in transitive `orjson` 3.13.0. The lockfile now uses `meteorjson` and its LangGraph compatibility shim. Use `uv` 0.13.5 or later locally. CI and both Docker builds use 0.13.5. [Incident and verification notes](Design.md#orjson-dependency-incident)
 
-The manual ECR publish workflow runs separately from the security checks. Confirm CI and CodeQL passed for the commit you intend to publish. [Security and release flow](Design.md#security-checks-and-release-flow)
+Trivy found `setuptools` 70.3.0 bundled inside the base images’ `pip` (`CVE-2025-47273`). The Dockerfile removes `pip` and the `ensurepip` bundle because builds use `uv`. Both images passed the local Trivy release policy with **0 HIGH and 0 CRITICAL** findings on 13 December 2026 after moving the ECS image to the patched Amazon Linux base. [Image security fixes and verification](Design.md#image-security-fixes)
+
+Trivy runs inside the manual publish job. Application CI and CodeQL run separately, so confirm they passed for the commit you intend to publish. [Security and release flow](Design.md#security-checks-and-release-flow)
