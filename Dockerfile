@@ -1,14 +1,16 @@
 FROM ghcr.io/astral-sh/uv:0.13.5 AS uv
 
-FROM public.ecr.aws/lambda/python:3.14 AS worker
-# Apply the Amazon Linux release containing the worker's base-image security fixes.
+FROM public.ecr.aws/lambda/python:3.14 AS runtime
+# Apply the same pinned Amazon Linux security updates to both images.
 RUN microdnf upgrade -y --releasever=2023.12.20261209 \
     && microdnf clean all
-WORKDIR /var/task
 COPY --from=uv /uv /usr/local/bin/uv
 # uv handles installation. Remove pip and its bundled copy of vulnerable setuptools.
 RUN uv pip uninstall --system --python /var/lang/bin/python3.14 pip \
     && rm -rf /var/lang/lib/python3.14/ensurepip/_bundled
+
+FROM runtime AS worker
+WORKDIR /var/task
 ENV UV_PROJECT_ENVIRONMENT=/opt/claimsense \
     PATH="/opt/claimsense/bin:${PATH}" \
     PYTHONPATH="/opt/claimsense/lib/python3.14/site-packages" \
@@ -24,14 +26,10 @@ RUN printf '%s\n' 'import site; site.addsitedir("/opt/claimsense/lib/python3.14/
 COPY data/policy_wording.md ./data/
 CMD ["claim_sense.lambda_worker.handler"]
 
-FROM python:3.14-slim AS app
-
+FROM runtime AS app
 WORKDIR /app
-
-COPY --from=uv /uv /usr/local/bin/uv
-# uv handles installation. Remove pip and its bundled copy of vulnerable setuptools.
-RUN uv pip uninstall --system --python /usr/local/bin/python3.14 pip \
-    && rm -rf /usr/local/lib/python3.14/ensurepip/_bundled
+# ECS starts Uvicorn by default and overrides the command for Streamlit.
+ENTRYPOINT []
 ENV PATH="/app/.venv/bin:${PATH}"
 
 COPY pyproject.toml uv.lock README.md ./
