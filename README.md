@@ -4,6 +4,8 @@ ClaimSense reviews synthetic motor insurance claims. A model reads the claim for
 
 The Streamlit portal shows reviewers the survey line items, deductions, policy clauses and fraud signals behind each recommendation. FastAPI runs samples and resumes human reviews. With queued uploads enabled, Lambda runs the initial LangGraph workflow, and PostgreSQL 18 stores claim records, audit events and checkpoints. In the restart test, an adjuster resumed the same claim after the API process was replaced and approved ₹90,000 with one finalization event. [System design](Design.md)
 
+**AWS staging status.** The Mumbai portal was deployed, verified, and taken offline on 17 December 2026. Use Docker Compose or LocalStack for a live demo. [Staging verification and teardown](infra.md#3-aws-deployment)
+
 ## Evaluation results
 
 One live run on **20 labelled synthetic claims** produced the following results. Twelve claims received an immediate simulated review.
@@ -162,7 +164,7 @@ Pull requests and pushes to `main` run the application tests and build the `app`
 2. In GitHub, open **Actions → Build release images → Run workflow**. Select `main` and check **Push both images to Claim-Sense ECR**. The workflow builds each missing image once and loads it into Docker. Trivy scans the local images for HIGH and CRITICAL vulnerabilities in OS and application packages. Only after every scan passes does the job push those same images to ECR. Retries skip immutable tags already present.
 3. Copy the published `app-<commit-sha>` and `worker-<commit-sha>` tags from the run summaries into `image_tag` and `worker_image_tag` in the Terraform repository’s `CLAIMSENSE_TFVARS_JSON`. Each summary also shows the ECR digest.
 
-Earlier releases of both images were published to the `claimsense` ECR repository in Mumbai (`ap-south-1`). The AWS staging deployment is pending. The Terraform plan still needs private subnets with outbound access, an approved portal CIDR, a hostname, a public hosted zone, and an issued ACM certificate. AWS runtime also needs the OpenAI key in SSM. [Infrastructure overview](infra.md#3-aws-deployment) · [Terraform deployment guide](https://github.com/MP-30/Claim-Sense-Terraform#aws-deployment)
+On 17 December 2026, the Mumbai staging deployment passed its HTTPS health check and showed the Cognito sign-in form to a signed-out visitor. Lambda was active on the intended image with both SQS mappings enabled. The complete synthetic upload-to-review flow was verified in LocalStack. Use the infrastructure guide for the AWS staging lifecycle and the Terraform runbook for deployment and teardown. [Infrastructure overview](infra.md#3-aws-deployment) · [Terraform deployment guide](https://github.com/MP-30/Claim-Sense-Terraform#aws-deployment)
 
 ## Dependency, code, and image security
 
